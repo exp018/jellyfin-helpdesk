@@ -43,8 +43,9 @@ public class HelpdeskController(
         return stream is null ? NotFound() : File(stream, "text/javascript; charset=utf-8");
     }
 
+    /// <param name="tv">True dall'interfaccia web in modalità TV: lì la chat è nascosta e gli avvisi a schermo servono comunque.</param>
     [HttpGet("State")]
-    public ActionResult<StateDto> GetState()
+    public ActionResult<StateDto> GetState([FromQuery] bool tv = false)
     {
         var me = Me;
         if (me == Guid.Empty)
@@ -52,7 +53,10 @@ public class HelpdeskController(
             return Forbid();
         }
 
-        chatClients.Touch(DeviceId);
+        if (!tv)
+        {
+            chatClients.Touch(DeviceId);
+        }
 
         // La revisione va letta per prima: al peggio il client riceve due volte un messaggio.
         var revision = store.Revision;
@@ -204,7 +208,7 @@ public class HelpdeskController(
 
     /// <summary>Long polling: risponde appena c'è una novità, o vuoto dopo <paramref name="wait"/> secondi.</summary>
     [HttpGet("Updates")]
-    public async Task<ActionResult<UpdatesDto>> GetUpdates([FromQuery] long since, [FromQuery] int wait = 25)
+    public async Task<ActionResult<UpdatesDto>> GetUpdates([FromQuery] long since, [FromQuery] int wait = 25, [FromQuery] bool tv = false)
     {
         var me = Me;
         if (me == Guid.Empty)
@@ -212,7 +216,11 @@ public class HelpdeskController(
             return Forbid();
         }
 
-        chatClients.Touch(DeviceId);
+        if (!tv)
+        {
+            chatClients.Touch(DeviceId);
+        }
+
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(
             HttpContext.RequestAborted,
             lifetime.ApplicationStopping);

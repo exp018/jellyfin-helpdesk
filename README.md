@@ -47,7 +47,9 @@ Messages are kept; the plugin settings go back to their defaults.
 - Administrators can **block a user**, and unblock them from "Blocked users" at the end of the list.
 - The chat is hidden while video or music is playing, and comes back with any new messages when playback stops.
 - **TV notices**: apps without the chat briefly show the sender and text of a message. Never during playback: messages
-  wait until the video ends or the app is next opened.
+  wait until the video ends or the app is next opened. Unread messages are repeated up to two more times.
+- With [Bacheca](https://github.com/exp018/Bacheca) 1.3 or later installed, unread messages also appear in its bell,
+  including in TV layout, where they can be read with the remote.
 - Interface in English or Italian, following the Jellyfin language. The settings page is in Italian only.
 
 ## Settings
@@ -59,7 +61,8 @@ Dashboard → Plugins → jellyfin-helpdesk: maximum message length, days to kee
 - The chat works in the web client and in apps that display it. Native apps have their own interface, which a plugin
   cannot change. The chat is hidden in TV layout.
 - TVs only receive notices: replying requires a browser or phone. Text over 100 characters is shortened, and more than
-  3 waiting messages become a summary. Each notice appears once per device.
+  3 waiting messages become a summary. Reminders are at least 30 minutes apart, and
+  appear when the app is opened or a video ends.
 - Notices reach apps that declare support for them, such as Android TV / Fire TV, LG webOS and Samsung Tizen.
   Roku and Swiftfin (Apple TV) do not support them.
 - Each conversation is with a single administrator: other administrators cannot see it.

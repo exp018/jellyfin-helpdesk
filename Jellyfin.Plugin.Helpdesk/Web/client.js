@@ -159,7 +159,9 @@ textarea::placeholder { color: #999; }
         const client = window.ApiClient;
         const token = client && client.accessToken && client.accessToken();
         const userId = token && client.getCurrentUserId();
-        const key = userId ? client.serverAddress() + '|' + userId + '|' + token : null;
+        // In modalità TV la chat non si vede: serve solo a passare i messaggi alla campanella di Bacheca.
+        const tv = document.documentElement.classList.contains('layout-tv');
+        const key = userId && (!tv || window.__bachecaLoaded) ? client.serverAddress() + '|' + userId + '|' + token + '|' + tv : null;
         if (key === (session && session.key)) return;
 
         if (session) {
@@ -170,8 +172,9 @@ textarea::placeholder { color: #999; }
         closePanel();
         hideToast();
         host.hidden = true;
-        if (key && !document.documentElement.classList.contains('layout-tv')) {
-            session = { key, client, token, abort: new AbortController(), state: null, users: new Map(), chats: new Map() };
+        publish();
+        if (key) {
+            session = { key, client, token, tv, abort: new AbortController(), state: null, users: new Map(), chats: new Map() };
             run(session);
         }
     }
@@ -184,7 +187,7 @@ textarea::placeholder { color: #999; }
                 // Il browser concede poche connessioni per server: una resta aperta solo mentre si chatta.
                 const live = open && !document.hidden;
                 poll = new AbortController();
-                const updates = await api(s, 'GET', `Updates?since=${s.revision}&wait=${live ? 25 : 0}`, null, poll.signal);
+                const updates = await api(s, 'GET', `Updates?since=${s.revision}&wait=${live ? 25 : 0}${s.tv ? '&tv=true' : ''}`, null, poll.signal);
                 if (s !== session) return;
                 failures = 0;
                 if (updates.Reset) {
@@ -195,7 +198,7 @@ textarea::placeholder { color: #999; }
                     s.revision = updates.Revision;
                     if (updates.Messages.length) receive(s, updates.Messages);
                 }
-                if (!live) await pause(document.hidden ? 20000 : open ? 2000 : 4000);
+                if (!live) await pause(s.tv ? 30000 : document.hidden ? 20000 : open ? 2000 : 4000);
             } catch (error) {
                 if (s !== session) return;
                 if (error.name === 'AbortError') continue;
@@ -220,7 +223,7 @@ textarea::placeholder { color: #999; }
 
     /** Ricarica utenti, presenze e conteggi; i messaggi già caricati restano. */
     async function refresh(s) {
-        const state = await api(s, 'GET', 'State');
+        const state = await api(s, 'GET', s.tv ? 'State?tv=true' : 'State');
         if (s !== session) return;
         if (!s.state) s.revision = state.Revision;
         s.state = state;
@@ -239,6 +242,7 @@ textarea::placeholder { color: #999; }
         host.hidden = s.chats.size === 0 && !blocked;
         if (isReading()) markRead(s, s.chats.get(active));
         render();
+        loadFeed(s);
     }
 
     function merge(chat, messages) {
@@ -266,14 +270,55 @@ textarea::placeholder { color: #999; }
         if (isReading()) markRead(s, s.chats.get(active));
         if (latest) showToast(latest);
         render();
+        loadFeed(s);
         // Un'eliminazione può cambiare conteggi e anteprime: li ricalcola il server.
         if (stale) refresh(s).catch(() => {});
     }
 
     function markRead(s, chat) {
         if (!chat || !chat.unread || !chat.last || !chat.loaded) return;
+        setRead(s, chat);
+    }
+
+    function setRead(s, chat) {
         chat.unread = 0;
         api(s, 'POST', 'Read/' + chat.id, { LastId: chat.last.Id }).catch(() => {});
+        publish();
+    }
+
+    /** Messaggi non letti per altri plugin (la campanella di Bacheca): window.JellyfinHelpdesk + evento 'helpdesk:change'. */
+    function publish() {
+        const chats = session ? [...session.chats.values()].filter(chat => chat.unread && chat.last) : [];
+        window.JellyfinHelpdesk = {
+            unread: chats.map(chat => ({
+                id: chat.id, name: userName(chat.id), count: chat.unread, sentAt: chat.last.SentAt, texts: chat.feed || [chat.last.Text]
+            })),
+            open(id) {
+                if (!session || session.tv || !session.chats.has(id)) return;
+                active = id;
+                openPanel();
+            },
+            read(id) {
+                const chat = session && session.chats.get(id);
+                if (chat && chat.unread && chat.last) setRead(session, chat);
+            }
+        };
+        document.dispatchEvent(new CustomEvent('helpdesk:change'));
+    }
+
+    /** In modalità TV si leggono solo dalla campanella: servono i testi dei non letti, non solo l'ultimo. */
+    async function loadFeed(s) {
+        if (s.tv) {
+            await Promise.all([...s.chats.values()].filter(chat => chat.unread && chat.last && chat.feedId !== chat.last.Id).map(async chat => {
+                const { last, unread } = chat;
+                try {
+                    const page = await api(s, 'GET', `Messages/${chat.id}?limit=${Math.min(100, unread + 20)}`);
+                    chat.feed = page.filter(message => message.SenderId === chat.id).slice(-Math.min(unread, 5)).map(message => message.Text);
+                    chat.feedId = last.Id;
+                } catch (error) { /* si riprova al prossimo aggiornamento */ }
+            }));
+        }
+        if (s === session) publish();
     }
 
     async function loadMessages(s, chat) {
@@ -459,7 +504,7 @@ textarea::placeholder { color: #999; }
     function hideError() { errorBar.hidden = true; }
 
     function showToast(message) {
-        if (open || isPlaying()) return;
+        if (open || session.tv || isPlaying()) return;
         toast.replaceChildren(
             el('b', {}, userName(message.SenderId)),
             el('span', {}, message.Text));
@@ -629,7 +674,7 @@ textarea::placeholder { color: #999; }
         const playing = isPlaying();
         if (playing && open) closePanel();
         if (playing) hideToast();
-        root.hidden = playing;
+        root.hidden = playing || !!(session && session.tv);
     }
 
     function start() {

@@ -59,6 +59,17 @@ public sealed class ChatStore : IDisposable
             CREATE TABLE IF NOT EXISTS counter (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL);
             INSERT OR IGNORE INTO counter VALUES (1, 0);
             """);
+
+        // Aggiunte nella 1.5: la tabella può esistere già dalla 1.3.
+        if (Scalar("SELECT COUNT(*) FROM pragma_table_info('notified') WHERE name = 'repeats'") == 0)
+        {
+            Execute(
+                """
+                ALTER TABLE notified ADD COLUMN repeat_from INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE notified ADD COLUMN repeats INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE notified ADD COLUMN shown_at INTEGER NOT NULL DEFAULT 0;
+                """);
+        }
     }
 
     /// <summary>Da leggere PRIMA della query: così una modifica arrivata nel mezzo non va persa.</summary>
@@ -185,32 +196,52 @@ public sealed class ChatStore : IDisposable
         }
     }
 
-    /// <summary>Messaggi ricevuti non ancora letti né segnalati su questo dispositivo, dal più vecchio.</summary>
-    public List<ChatMessage> GetUnnotified(Guid user, string device)
+    /// <summary>Messaggi ricevuti e non ancora letti, dal più vecchio.</summary>
+    public List<ChatMessage> GetUnread(Guid user, long afterId)
     {
         lock (_lock)
         {
             return Query(
                 $"""
-                SELECT {Columns} FROM messages WHERE recipient = @me AND deleted = 0
-                AND id > COALESCE((SELECT last_id FROM notified WHERE user = @me AND device = @device), 0)
+                SELECT {Columns} FROM messages WHERE recipient = @me AND deleted = 0 AND id > @after
                 AND id > COALESCE((SELECT last_id FROM reads WHERE user = @me AND conversation = messages.sender), 0)
                 ORDER BY id
                 """,
                 ("@me", Key(user)),
-                ("@device", device));
+                ("@after", afterId));
         }
     }
 
-    public void SetNotified(Guid user, string device, long lastId)
+    public TvNotice GetNotice(Guid user, string device)
+    {
+        lock (_lock)
+        {
+            using var command = Command(
+                "SELECT last_id, repeat_from, repeats, shown_at FROM notified WHERE user = @me AND device = @device",
+                [("@me", Key(user)), ("@device", device)]);
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new TvNotice(reader.GetInt64(0), reader.GetInt64(1), (int)reader.GetInt64(2), reader.GetInt64(3))
+                : new TvNotice(0, 0, 0, 0);
+        }
+    }
+
+    public void SetNotice(Guid user, string device, TvNotice notice)
     {
         lock (_lock)
         {
             Execute(
-                "INSERT INTO notified VALUES (@me, @device, @id) ON CONFLICT (user, device) DO UPDATE SET last_id = excluded.last_id",
+                """
+                INSERT INTO notified (user, device, last_id, repeat_from, repeats, shown_at) VALUES (@me, @device, @id, @from, @repeats, @at)
+                ON CONFLICT (user, device) DO UPDATE SET last_id = excluded.last_id, repeat_from = excluded.repeat_from,
+                repeats = excluded.repeats, shown_at = excluded.shown_at
+                """,
                 ("@me", Key(user)),
                 ("@device", device),
-                ("@id", lastId));
+                ("@id", notice.LastId),
+                ("@from", notice.RepeatFrom),
+                ("@repeats", notice.Repeats),
+                ("@at", notice.ShownAt));
         }
     }
 

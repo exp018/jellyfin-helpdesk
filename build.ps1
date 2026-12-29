@@ -14,7 +14,7 @@ Copy-Item "$PSScriptRoot\icon.jpg" $out -Force
 
 $meta = [ordered]@{
     category    = 'General'
-    changelog   = 'The Esc key now closes the chat as soon as it is opened.'
+    changelog   = 'TV notices of unread messages are repeated up to two more times. Unread messages also appear in the bell of the Bacheca plugin, if installed.'
     description = 'Lets users contact the administrators, and administrators contact users, from inside Jellyfin. Also shows short notices on TV apps, never during playback.'
     guid        = '886b4511-633d-49d9-867a-25f4c45b9275'
     name        = 'jellyfin-helpdesk'

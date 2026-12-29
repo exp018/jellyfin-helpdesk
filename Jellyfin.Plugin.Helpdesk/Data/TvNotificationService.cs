@@ -12,6 +12,8 @@ namespace Jellyfin.Plugin.Helpdesk.Data;
 /// <summary>
 /// Avvisa dei nuovi messaggi le app senza la chat (TV), con il breve avviso a schermo previsto da Jellyfin.
 /// Mai durante la riproduzione: i messaggi aspettano la fine del video o la prossima apertura dell'app.
+/// L'avviso dura pochi secondi, quindi finché un messaggio resta non letto viene ricordato ancora
+/// <see cref="MaxRepeats"/> volte, ogni volta che la TV torna disponibile.
 /// </summary>
 public sealed class TvNotificationService(
     ChatStore store,
@@ -23,6 +25,7 @@ public sealed class TvNotificationService(
 {
     private const int MaxSingleMessages = 3;
     private const int MaxTextLength = 100;
+    private const int MaxRepeats = 2;
 
     // Dopo un riavvio dà tempo alle pagine web di farsi riconoscere da ChatClients.
     private static readonly TimeSpan _startDelay = TimeSpan.FromSeconds(60);
@@ -33,7 +36,10 @@ public sealed class TvNotificationService(
     // Evita di comparire tra un episodio e il successivo o mentre l'app si sta aprendo.
     private static readonly TimeSpan _idleTime = TimeSpan.FromSeconds(10);
 
-    private Dictionary<string, DateTime> _idleSince = [];
+    private static readonly TimeSpan _repeatGap = TimeSpan.FromMinutes(30);
+
+    // Da quando ogni sessione è ferma, e se in questo periodo è già stata controllata.
+    private Dictionary<string, (DateTime Since, bool Checked)> _idle = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -65,29 +71,31 @@ public sealed class TvNotificationService(
     {
         if (!Plugin.Settings.TvNotifications)
         {
-            _idleSince = [];
+            _idle = [];
             return;
         }
 
         var now = DateTime.UtcNow;
-        var idle = sessionManager.Sessions.Where(CanNotify).ToList();
-        _idleSince = idle.DistinctBy(s => s.Id).ToDictionary(s => s.Id, s => _idleSince.GetValueOrDefault(s.Id, now));
+        var idle = sessionManager.Sessions.Where(CanNotify).DistinctBy(s => s.Id).ToList();
+        _idle = idle.ToDictionary(s => s.Id, s => _idle.TryGetValue(s.Id, out var known) ? known : (now, false));
 
         foreach (var session in idle)
         {
-            if (now - _idleSince[session.Id] < _idleTime)
+            var (since, alreadyChecked) = _idle[session.Id];
+            if (now - since < _idleTime)
             {
                 continue;
             }
 
             try
             {
-                await Notify(session, cancellationToken).ConfigureAwait(false);
+                await Notify(session, !alreadyChecked, cancellationToken).ConfigureAwait(false);
+                _idle[session.Id] = (since, true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Es. connessione caduta: si riprova dopo una nuova attesa.
-                _idleSince[session.Id] = now;
+                _idle[session.Id] = (now, alreadyChecked);
                 logger.LogDebug(ex, "jellyfin-helpdesk: avviso non consegnato a {Device}", session.DeviceName);
             }
         }
@@ -101,37 +109,42 @@ public sealed class TvNotificationService(
         && session.SessionControllers.Any(c => c.IsSessionActive)
         && !chatClients.IsActive(session.DeviceId);
 
-    private async Task Notify(SessionInfo session, CancellationToken cancellationToken)
+    private async Task Notify(SessionInfo session, bool justAvailable, CancellationToken cancellationToken)
     {
         if (userManager.GetUserById(session.UserId) is not { } user)
         {
             return;
         }
 
-        var pending = store.GetUnnotified(user.Id, session.DeviceId)
-            .Select(m => (Message: m, Sender: userManager.GetUserById(m.Sender)))
-            .Where(p => p.Sender is not null && IsAllowed(user, p.Sender))
-            .ToList();
-        if (pending.Count == 0)
-        {
-            return;
-        }
-
-        var italian = configuration.Configuration.UICulture?.StartsWith("it", StringComparison.OrdinalIgnoreCase) == true;
+        var notice = store.GetNotice(user.Id, session.DeviceId);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var pending = GetAllowed(user, notice.LastId);
         string text;
-        long lastId;
-        if (pending.Count <= MaxSingleMessages)
+        if (pending.Count > 0)
         {
-            // Uno per giro: se intanto parte un video, gli altri aspettano.
-            var (message, sender) = pending[0];
-            text = $"{(italian ? "Messaggio da" : "Message from")} {sender!.Username}: {Shorten(message.Text)}";
-            lastId = message.Id;
+            // Pochi: uno per giro, così se intanto parte un video gli altri aspettano. Tanti: un riepilogo.
+            var single = pending.Count <= MaxSingleMessages;
+            text = Compose(single ? pending[..1] : pending, "nuovi messaggi da", "new messages from");
+            notice = new TvNotice(
+                (single ? pending[0] : pending[^1]).Message.Id,
+                notice.Repeats > 0 ? notice.RepeatFrom : notice.LastId,
+                MaxRepeats,
+                now);
+        }
+        else if (justAvailable && notice.Repeats > 0 && now - notice.ShownAt >= _repeatGap.TotalMilliseconds)
+        {
+            var unread = GetAllowed(user, notice.RepeatFrom);
+            if (unread.Count == 0)
+            {
+                return;
+            }
+
+            text = Compose(unread, "messaggi non letti da", "unread messages from");
+            notice = notice with { Repeats = notice.Repeats - 1, ShownAt = now };
         }
         else
         {
-            var names = string.Join(", ", pending.Select(p => p.Sender!.Username).Distinct());
-            text = $"{pending.Count} {(italian ? "nuovi messaggi da" : "new messages from")} {Shorten(names)}";
-            lastId = pending[^1].Message.Id;
+            return;
         }
 
         // Tutto in Text: le app basate sull'interfaccia web ignorano Header.
@@ -141,7 +154,26 @@ public sealed class TvNotificationService(
             session.Id,
             new MessageCommand { Header = string.Empty, Text = text, TimeoutMs = 6000 },
             cancellationToken).ConfigureAwait(false);
-        store.SetNotified(user.Id, session.DeviceId, lastId);
+        store.SetNotice(user.Id, session.DeviceId, notice);
+    }
+
+    private List<(ChatMessage Message, User Sender)> GetAllowed(User user, long afterId) =>
+        store.GetUnread(user.Id, afterId)
+            .Select(m => (Message: m, Sender: userManager.GetUserById(m.Sender)))
+            .Where(p => p.Sender is not null && IsAllowed(user, p.Sender))
+            .Select(p => (p.Message, p.Sender!))
+            .ToList();
+
+    private string Compose(List<(ChatMessage Message, User Sender)> messages, string manyItalian, string manyEnglish)
+    {
+        var italian = configuration.Configuration.UICulture?.StartsWith("it", StringComparison.OrdinalIgnoreCase) == true;
+        if (messages is [var (message, sender)])
+        {
+            return $"{(italian ? "Messaggio da" : "Message from")} {sender.Username}: {Shorten(message.Text)}";
+        }
+
+        var names = string.Join(", ", messages.Select(p => p.Sender.Username).Distinct());
+        return $"{messages.Count} {(italian ? manyItalian : manyEnglish)} {Shorten(names)}";
     }
 
     /// <summary>Stesse regole della chat: uno dei due è amministratore e non c'è un blocco.</summary>
