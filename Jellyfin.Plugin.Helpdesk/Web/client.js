@@ -57,6 +57,7 @@ svg { width: 22px; height: 22px; fill: currentColor; display: block; }
 .toast b, .toast span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel { position: fixed; z-index: 1201; right: calc(20px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom));
   width: 370px; height: min(560px, calc(100vh - 100px)); display: flex; flex-direction: column; background: #1c1c1c; border: 1px solid #3a3a3a; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 30px #000a; }
+.panel:focus { outline: none; }
 .head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: #262626; min-height: 56px; }
 .head .names { flex: 1; min-width: 0; }
 .title { font-weight: 700; font-size: 15px; }
@@ -312,7 +313,7 @@ textarea::placeholder { color: #999; }
     const input = el('textarea', { rows: 1, oninput: growInput });
     const sendButton = iconButton('send', '', send);
     const compose = el('div', { className: 'compose' }, input, sendButton);
-    const panel = el('div', { className: 'panel', hidden: true, role: 'dialog' }, head, list, messages, errorBar, compose);
+    const panel = el('div', { className: 'panel', hidden: true, role: 'dialog', tabIndex: -1 }, head, list, messages, errorBar, compose);
     const root = el('div', { className: 'root' }, launcher, toast, panel);
     shadow.append(el('style', { textContent: CSS }), root);
 
@@ -342,7 +343,9 @@ textarea::placeholder { color: #999; }
         wake();
         hideToast();
         render();
+        // Con il focus nel pannello, Esc lo chiude e gli altri tasti non arrivano a Jellyfin.
         if (active) openChat(active);
+        else panel.focus();
         if (session) refresh(session).catch(() => {});
     }
 
@@ -380,6 +383,7 @@ textarea::placeholder { color: #999; }
         shownChat = null;
         hideError();
         render();
+        panel.focus();
     }
 
     async function send() {

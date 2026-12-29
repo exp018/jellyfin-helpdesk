@@ -14,7 +14,7 @@ Copy-Item "$PSScriptRoot\icon.jpg" $out -Force
 
 $meta = [ordered]@{
     category    = 'General'
-    changelog   = 'First release as jellyfin-helpdesk.'
+    changelog   = 'The Esc key now closes the chat as soon as it is opened.'
     description = 'Lets users contact the administrators, and administrators contact users, from inside Jellyfin. Also shows short notices on TV apps, never during playback.'
     guid        = '886b4511-633d-49d9-867a-25f4c45b9275'
     name        = 'jellyfin-helpdesk'
