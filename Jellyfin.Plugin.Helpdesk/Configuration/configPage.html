@@ -1,0 +1,55 @@
+<div id="HelpdeskConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>jellyfin-helpdesk</h1>
+            <p>Gli utenti possono scrivere agli amministratori e viceversa. I messaggi non sono cifrati: chi ha accesso ai file del server può leggerli.</p>
+            <form id="HelpdeskConfigForm">
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="ucLength">Lunghezza massima di un messaggio</label>
+                    <input id="ucLength" type="number" is="emby-input" min="1" max="10000" required />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="ucRetention">Giorni di conservazione</label>
+                    <input id="ucRetention" type="number" is="emby-input" min="0" max="36500" required />
+                    <div class="fieldDescription">I messaggi più vecchi vengono eliminati definitivamente. 0 = conserva per sempre.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="ucTv" type="checkbox" is="emby-checkbox" />
+                        <span>Avvisa dei nuovi messaggi anche sulle TV</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">Un breve avviso a schermo con mittente e testo, mai durante la riproduzione.</div>
+                </div>
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Salva</span></button>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '886b4511-633d-49d9-867a-25f4c45b9275';
+            var page = document.querySelector('#HelpdeskConfigPage');
+            var get = function (id) { return page.querySelector('#' + id); };
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    get('ucLength').value = config.MaxMessageLength;
+                    get('ucRetention').value = config.RetentionDays;
+                    get('ucTv').checked = config.TvNotifications;
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            get('HelpdeskConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    config.MaxMessageLength = parseInt(get('ucLength').value, 10);
+                    config.RetentionDays = parseInt(get('ucRetention').value, 10);
+                    config.TvNotifications = get('ucTv').checked;
+                    return ApiClient.updatePluginConfiguration(pluginId, config);
+                }).then(Dashboard.processPluginConfigurationUpdateResult);
+            });
+        })();
+    </script>
+</div>
