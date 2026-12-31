@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/exp018/jellyfin-helpdesk/main/icon.jpg",
     "versions": [
       {
+        "version": "1.6.1.0",
+        "changelog": "The settings page is now available in English.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/exp018/jellyfin-helpdesk/releases/download/v1.6.1.0/jellyfin-helpdesk_1.6.1.0.zip",
+        "checksum": "d9b35dc387cd522f27e3bd5d130bfda4",
+        "timestamp": "2026-12-31T18:32:05Z"
+      },
+      {
         "version": "1.6.0.0",
         "changelog": "Read receipts: your own messages now show whether they were sent, announced on a TV or read.",
         "targetAbi": "12.0.0.0",
