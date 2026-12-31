@@ -44,6 +44,8 @@ Messages are kept; the plugin settings go back to their defaults.
 - Regular users cannot message each other: the server enforces this.
 - Button in the bottom right corner with the unread count, on desktop and mobile.
 - Online status, avatars, history, clickable links, deleting your own messages.
+- **Read receipts** next to your own messages: one tick when sent, a small TV when a notice was sent to the other person's TV
+  app, two blue ticks when read in the chat. They cover older messages too.
 - Administrators can **block a user**, and unblock them from "Blocked users" at the end of the list.
 - The chat is hidden while video or music is playing, and comes back with any new messages when playback stops.
 - **TV notices**: apps without the chat briefly show the sender and text of a message. Never during playback: messages
@@ -65,6 +67,7 @@ Dashboard → Plugins → jellyfin-helpdesk: maximum message length, days to kee
   appear when the app is opened or a video ends.
 - Notices reach apps that declare support for them, such as Android TV / Fire TV, LG webOS and Samsung Tizen.
   Roku and Swiftfin (Apple TV) do not support them.
+- A TV notice does not count as read: from a native TV app there is no way to confirm it. Read receipts cannot be turned off.
 - Each conversation is with a single administrator: other administrators cannot see it.
 - Messages are not encrypted: anyone with access to the server's files can read them.
 - No push notifications while Jellyfin is closed.

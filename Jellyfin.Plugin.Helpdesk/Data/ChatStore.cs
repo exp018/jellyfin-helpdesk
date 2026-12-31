@@ -70,6 +70,16 @@ public sealed class ChatStore : IDisposable
                 ALTER TABLE notified ADD COLUMN shown_at INTEGER NOT NULL DEFAULT 0;
                 """);
         }
+
+        // Aggiunte nella 1.6 per le conferme di lettura.
+        if (Scalar("SELECT COUNT(*) FROM pragma_table_info('reads') WHERE name = 'revision'") == 0)
+        {
+            Execute(
+                """
+                ALTER TABLE reads ADD COLUMN notice_id INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE reads ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+                """);
+        }
     }
 
     /// <summary>Da leggere PRIMA della query: così una modifica arrivata nel mezzo non va persa.</summary>
@@ -182,17 +192,35 @@ public sealed class ChatStore : IDisposable
 
     public void MarkRead(Guid me, Guid peer, long lastId)
     {
+        Advance("last_id", me, peer, lastId);
+    }
+
+    /// <summary>Segna che i messaggi di <paramref name="peer"/> fino a questo sono comparsi in un avviso sulla TV.</summary>
+    public void MarkNoticed(Guid me, Guid peer, long lastId)
+    {
+        Advance("notice_id", me, peer, lastId);
+    }
+
+    /// <summary>Fin dove <paramref name="peer"/> ha letto i messaggi di <paramref name="me"/>.</summary>
+    public Receipt GetReceipt(Guid me, Guid peer)
+    {
         lock (_lock)
         {
-            // Il limite evita che un id inventato nasconda per sempre i messaggi futuri.
-            Execute(
-                """
-                INSERT INTO reads VALUES (@me, @conv, MIN(@id, (SELECT COALESCE(MAX(id), 0) FROM messages)))
-                ON CONFLICT (user, conversation) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)
-                """,
+            return QueryReceipts(
+                "SELECT user, last_id, notice_id FROM reads WHERE conversation = @me AND user = @peer",
                 ("@me", Key(me)),
-                ("@conv", Key(peer)),
-                ("@id", lastId));
+                ("@peer", Key(peer))).FirstOrDefault() ?? new Receipt(peer, 0, 0);
+        }
+    }
+
+    public List<Receipt> GetReceiptChanges(Guid me, long since)
+    {
+        lock (_lock)
+        {
+            return QueryReceipts(
+                "SELECT user, last_id, notice_id FROM reads WHERE conversation = @me AND revision > @since",
+                ("@me", Key(me)),
+                ("@since", since));
         }
     }
 
@@ -283,6 +311,52 @@ public sealed class ChatStore : IDisposable
     private static string Key(Guid id) => id.ToString("N");
 
     private void Signal() => Interlocked.Exchange(ref _changed, NewSignal()).TrySetResult();
+
+    /// <summary>Porta avanti (mai indietro) una colonna di "reads" e, se è cambiata, avvisa chi ha scritto.</summary>
+    private void Advance(string column, Guid me, Guid peer, long lastId)
+    {
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            Execute(
+                "INSERT OR IGNORE INTO reads (user, conversation, last_id) VALUES (@me, @conv, 0)",
+                ("@me", Key(me)),
+                ("@conv", Key(peer)));
+
+            // Il limite evita che un id inventato nasconda per sempre i messaggi futuri.
+            var id = Math.Min(lastId, Scalar("SELECT COALESCE(MAX(id), 0) FROM messages"));
+            var changed = Execute(
+                $"""
+                UPDATE reads SET {column} = @id, revision = (SELECT revision + 1 FROM counter)
+                WHERE user = @me AND conversation = @conv AND {column} < @id
+                """,
+                ("@me", Key(me)),
+                ("@conv", Key(peer)),
+                ("@id", id));
+            if (changed == 0)
+            {
+                return;
+            }
+
+            NextRevision();
+            transaction.Commit();
+        }
+
+        Signal();
+    }
+
+    private List<Receipt> QueryReceipts(string sql, params (string Name, object Value)[] parameters)
+    {
+        using var command = Command(sql, parameters);
+        using var reader = command.ExecuteReader();
+        var result = new List<Receipt>();
+        while (reader.Read())
+        {
+            result.Add(new Receipt(Guid.Parse(reader.GetString(0)), reader.GetInt64(1), reader.GetInt64(2)));
+        }
+
+        return result;
+    }
 
     private long NextRevision() => Scalar("UPDATE counter SET revision = revision + 1 RETURNING revision");
 

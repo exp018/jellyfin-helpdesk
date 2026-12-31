@@ -90,6 +90,27 @@ await test('non letti e conferma di lettura', async () => {
     assert.equal((await summary(admin, anna.id)).Unread, 1);
 });
 
+await test('spunte: chi ha scritto sa subito quando il messaggio viene letto', async () => {
+    const { data: message } = await send(admin, bruno.id, 'letto?');
+    assert.ok((await summary(admin, bruno.id)).ReadId < message.Id);
+    const { Revision } = await state(admin);
+    const wait = (who, since) => who.chat('GET', `Updates?since=${since}&wait=3`).then(r => r.data);
+    const pending = [wait(admin, Revision), wait(carla, Revision)];
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await bruno.chat('GET', 'Messages/' + admin.id);
+    await bruno.chat('POST', 'Read/' + admin.id, { LastId: message.Id });
+    const [toAdmin, toCarla] = await Promise.all(pending);
+    assert.deepEqual(toAdmin.Messages, []);
+    assert.deepEqual(toAdmin.Receipts, [{ Conversation: bruno.id, ReadId: message.Id, NoticeId: 0 }]);
+    assert.deepEqual(toCarla.Receipts, [], 'gli altri non devono saperlo');
+    assert.equal((await summary(admin, bruno.id)).ReadId, message.Id);
+    // Una lettura vecchia o ripetuta non torna indietro e non sveglia nessuno.
+    await bruno.chat('POST', 'Read/' + admin.id, { LastId: 1 });
+    await bruno.chat('POST', 'Read/' + admin.id, { LastId: message.Id });
+    assert.equal((await state(admin)).Revision, toAdmin.Revision);
+    assert.equal((await summary(admin, bruno.id)).ReadId, message.Id);
+});
+
 await test('consegna in tempo reale e solo al destinatario', async () => {
     const { Revision } = await state(admin);
     const wait = who => who.chat('GET', `Updates?since=${Revision}&wait=4`).then(r => ({ at: Date.now(), ...r.data }));

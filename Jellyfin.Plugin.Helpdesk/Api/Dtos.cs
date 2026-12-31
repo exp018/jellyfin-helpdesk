@@ -13,7 +13,12 @@ public sealed record MessageDto(
     bool Deleted,
     long Revision);
 
-public sealed record ConversationDto(string Id, int Unread, MessageDto? Last);
+/// <param name="ReadId">Ultimo messaggio che l'altro ha letto.</param>
+/// <param name="NoticeId">Ultimo messaggio comparso all'altro in un avviso sulla TV.</param>
+public sealed record ConversationDto(string Id, int Unread, MessageDto? Last, long ReadId, long NoticeId);
+
+/// <summary>Conferma di lettura; i campi sono gli stessi di <see cref="ConversationDto"/>.</summary>
+public sealed record ReceiptDto(string Conversation, long ReadId, long NoticeId);
 
 public sealed record StateDto(
     string UserId,
@@ -24,7 +29,7 @@ public sealed record StateDto(
     IReadOnlyList<ConversationDto> Conversations);
 
 /// <param name="Reset">Il client deve ricaricare tutto (archivio ricreato).</param>
-public sealed record UpdatesDto(long Revision, bool Reset, IReadOnlyList<MessageDto> Messages);
+public sealed record UpdatesDto(long Revision, bool Reset, IReadOnlyList<MessageDto> Messages, IReadOnlyList<ReceiptDto> Receipts);
 
 public sealed record SendRequest(string? Text);
 

@@ -13,7 +13,8 @@
         tooFast: 'Stai scrivendo troppo in fretta. Attendi qualche secondo.', loadError: 'Caricamento non riuscito.',
         retry: 'Riprova', deleteError: 'Eliminazione non riuscita.', unread: 'non letti',
         block: 'Blocca utente', confirmBlock: 'Bloccare?', unblock: 'Sblocca', blockedUsers: 'Utenti bloccati',
-        blockError: 'Operazione non riuscita. Riprova.', refused: 'Non puoi inviare messaggi a questo utente.'
+        blockError: 'Operazione non riuscita. Riprova.', refused: 'Non puoi inviare messaggi a questo utente.',
+        sent: 'Inviato, non ancora letto', noticed: 'Non ancora letto, avviso inviato alla TV', read: 'Letto'
     };
     const EN = {
         chat: 'Chat', contact: 'Contact the administrators', admin: 'Administrator', close: 'Close', back: 'Back', send: 'Send', remove: 'Delete',
@@ -24,7 +25,8 @@
         tooFast: 'You are sending too fast. Wait a few seconds.', loadError: 'Could not load messages.',
         retry: 'Retry', deleteError: 'Could not delete the message.', unread: 'unread',
         block: 'Block user', confirmBlock: 'Block?', unblock: 'Unblock', blockedUsers: 'Blocked users',
-        blockError: 'Something went wrong. Try again.', refused: 'You cannot message this user.'
+        blockError: 'Something went wrong. Try again.', refused: 'You cannot message this user.',
+        sent: 'Sent, not read yet', noticed: 'Not read yet, notice sent to the TV', read: 'Read'
     };
     const locale = () => document.documentElement.lang || navigator.language || 'en';
     const t = key => (locale().toLowerCase().startsWith('it') ? IT : EN)[key];
@@ -35,6 +37,9 @@
         back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
         send: 'M2 21l21-9L2 3v7l15 2-15 2z',
         remove: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z',
+        sent: 'M9 16.200 4.800 12l-1.400 1.400L9 19 21 7l-1.400-1.400z',
+        noticed: 'M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18z',
+        read: 'M18 7l-1.410-1.410-6.340 6.340 1.410 1.410zm4.240-1.410L11.660 16.170 7.480 12l-1.410 1.410L11.660 19l12-12zM.410 13.410 6 19l1.410-1.410L1.830 12z',
         block: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM4 12a8 8 0 0 1 12.900-6.300L5.700 16.900A8 8 0 0 1 4 12zm8 8a8 8 0 0 1-4.900-1.700L18.300 7.100A8 8 0 0 1 12 20z'
     };
 
@@ -82,6 +87,11 @@ svg { width: 22px; height: 22px; fill: currentColor; display: block; }
 .bubble { min-width: 0; padding: 6px 11px; border-radius: 12px; background: #333; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .mine .bubble { background: #00617f; }
 .time { float: right; margin: 5px 0 0 10px; font-size: 11px; color: #bbb; }
+.tick { display: inline-block; margin-left: 4px; vertical-align: -5px; }
+.tick svg { width: 18px; height: 18px; }
+.tick.noticed svg { width: 15px; height: 18px; }
+.tick.read { color: #5fe3ff; }
+.preview .tick { margin: 0 4px 0 0; }
 .bubble a { color: #8fdcf7; }
 .del { flex: none; min-width: 32px; height: 32px; display: grid; place-items: center; border-radius: 16px; color: #aaa; opacity: 0; }
 .del svg { width: 17px; height: 17px; }
@@ -196,6 +206,7 @@ textarea::placeholder { color: #999; }
                     if (active) openChat(active);
                 } else {
                     s.revision = updates.Revision;
+                    if (updates.Receipts.length) receiveReceipts(s, updates.Receipts);
                     if (updates.Messages.length) receive(s, updates.Messages);
                 }
                 if (!live) await pause(s.tv ? 30000 : document.hidden ? 20000 : open ? 2000 : 4000);
@@ -233,6 +244,7 @@ textarea::placeholder { color: #999; }
             const chat = previous.get(info.Id) || { id: info.Id, messages: new Map(), loaded: false, more: false, draft: '' };
             chat.unread = info.Unread;
             chat.last = info.Last;
+            setReceipt(chat, info);
             return [info.Id, chat];
         }));
         if (active && !s.chats.has(active)) active = null;
@@ -250,6 +262,19 @@ textarea::placeholder { color: #999; }
             const known = chat.messages.get(message.Id);
             if (!known || known.Revision <= message.Revision) chat.messages.set(message.Id, message);
         }
+    }
+
+    function setReceipt(chat, info) {
+        chat.readId = Math.max(chat.readId || 0, info.ReadId);
+        chat.noticeId = Math.max(chat.noticeId || 0, info.NoticeId);
+    }
+
+    function receiveReceipts(s, receipts) {
+        for (const receipt of receipts) {
+            const chat = s.chats.get(receipt.Conversation);
+            if (chat) setReceipt(chat, receipt);
+        }
+        render();
     }
 
     function receive(s, messages) {
@@ -547,6 +572,14 @@ textarea::placeholder { color: #999; }
             : part);
     }
 
+    /** Stato di un proprio messaggio: letto, segnalato sulla TV o solo inviato. */
+    const receiptOf = (chat, message) => message.Id <= chat.readId ? 'read' : message.Id <= chat.noticeId ? 'noticed' : 'sent';
+
+    const tick = (chat, message) => {
+        const name = receiptOf(chat, message);
+        return el('span', { className: 'tick ' + name, title: t(name), role: 'img', 'aria-label': t(name) }, icon(name));
+    };
+
     const timeOf = ms => new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 
     function dayOf(ms) {
@@ -589,15 +622,13 @@ textarea::placeholder { color: #999; }
         const scroll = list.scrollTop;
         list.replaceChildren(...chats.map(chat => {
             const last = chat.last;
-            let preview = status(s.users.get(chat.id));
-            if (last) {
-                preview = (last.SenderId === s.state.UserId ? t('you') + ': ' : '') + last.Text;
-            }
+            const mine = last && last.SenderId === s.state.UserId;
+            const preview = last ? (mine ? t('you') + ': ' : '') + last.Text : status(s.users.get(chat.id));
             return el('button', { type: 'button', className: 'row' + (chat.unread ? ' unread' : ''), onclick: () => openChat(chat.id) },
                 avatar(chat.id),
                 el('span', { className: 'names' },
                     el('div', { className: 'name title' }, userName(chat.id)),
-                    el('div', { className: 'preview' }, preview)),
+                    el('div', { className: 'preview' }, mine && tick(chat, last), preview)),
                 chat.unread > 0 && el('span', { className: 'badge' }, chat.unread > 99 ? '99+' : String(chat.unread)));
         }));
         if (!chats.length && !s.blocked) list.append(el('div', { className: 'note' }, t('noChats')));
@@ -633,7 +664,8 @@ textarea::placeholder { color: #999; }
             ? [...chat.messages.values()].filter(m => !m.Deleted).sort((a, b) => a.Id - b.Id)
             : [];
         // Ridisegna solo se qualcosa è cambiato, per non perdere la selezione del testo.
-        const signature = JSON.stringify([chat.id, chat.loaded, chat.more, chat.error, locale(), visible.map(m => m.Id)]);
+        const signature = JSON.stringify([chat.id, chat.loaded, chat.more, chat.error, locale(), 
+            visible.map(m => m.SenderId === s.state.UserId ? [m.Id, receiptOf(chat, m)] : m.Id)]);
         if (signature === shownChat) return;
 
         const first = !shownChat || JSON.parse(shownChat)[0] !== chat.id || !JSON.parse(shownChat)[1];
@@ -659,7 +691,7 @@ textarea::placeholder { color: #999; }
             nodes.push(el('div', { className: 'msg' + (mine ? ' mine' : '') },
                 el('div', { className: 'bubble' },
                     ...richText(message.Text),
-                    el('span', { className: 'time' }, timeOf(message.SentAt))),
+                    el('span', { className: 'time' }, timeOf(message.SentAt), mine && tick(chat, message))),
                 mine && iconButton('remove', t('remove'), event => removeMessage(event.currentTarget, message), 'del')));
         }
         if (chat.loaded && !chat.error && !visible.length && !chat.more) nodes.push(el('div', { className: 'note' }, t('empty')));

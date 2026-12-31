@@ -232,7 +232,7 @@ public class HelpdeskController(
             var revision = store.Revision;
             if (since > revision)
             {
-                return new UpdatesDto(revision, true, []);
+                return new UpdatesDto(revision, true, [], []);
             }
 
             var changes = store.GetChanges(me, since, ChangesPerBatch);
@@ -241,9 +241,13 @@ public class HelpdeskController(
                 .Where(m => IsAdmin || IsAdminId(m.Sender == me ? m.Recipient : m.Sender))
                 .Select(m => ToDto(m, me))
                 .ToList();
-            if (visible.Count > 0 || changes.Count == ChangesPerBatch)
+            var receipts = store.GetReceiptChanges(me, since)
+                .Where(r => IsAdmin || IsAdminId(r.Reader))
+                .Select(r => new ReceiptDto(r.Reader.ToString("N"), r.ReadId, r.NoticeId))
+                .ToList();
+            if (visible.Count > 0 || receipts.Count > 0 || changes.Count == ChangesPerBatch)
             {
-                return new UpdatesDto(next, false, visible);
+                return new UpdatesDto(next, false, visible, receipts);
             }
 
             since = next;
@@ -253,7 +257,7 @@ public class HelpdeskController(
             }
             catch (OperationCanceledException)
             {
-                return new UpdatesDto(since, false, []);
+                return new UpdatesDto(since, false, [], []);
             }
         }
     }
@@ -285,7 +289,8 @@ public class HelpdeskController(
     private ConversationDto Summary(Guid me, Guid peer)
     {
         var (unread, last) = store.GetSummary(me, peer);
-        return new ConversationDto(peer.ToString("N"), unread, last is null ? null : ToDto(last, me));
+        var receipt = store.GetReceipt(me, peer);
+        return new ConversationDto(peer.ToString("N"), unread, last is null ? null : ToDto(last, me), receipt.ReadId, receipt.NoticeId);
     }
 
     /// <summary>Verifica l'accesso alla conversazione; restituisce l'errore da inviare, o null se è valida.</summary>

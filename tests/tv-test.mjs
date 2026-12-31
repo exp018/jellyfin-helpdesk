@@ -67,6 +67,12 @@ const ids = {};
 for (const name of ['Anna', 'Bruno', 'Carla', 'Dario', 'Elena']) ids[name] = (await call(admin, 'POST', '/Users/New', { Name: name, Password: PASSWORD })).Id;
 const write = (to, Text) => call(admin, 'POST', '/Helpdesk/Messages/' + ids[to], { Text });
 
+/** Fin dove l'utente ha letto, o ricevuto un avviso, secondo chi ha scritto. */
+const receipt = async name => {
+    const { ReadId, NoticeId } = (await call(admin, 'GET', '/Helpdesk/State')).Conversations.find(c => c.Id === ids[name]);
+    return { ReadId, NoticeId };
+};
+
 const results = [];
 const test = (name, body) => results.push(body().then(
     () => { console.log('ok    ' + name); return 0; },
@@ -75,10 +81,13 @@ const test = (name, body) => results.push(body().then(
 // Le prove usano utenti diversi, quindi procedono insieme.
 test('TV ferma: un solo avviso, con mittente, accorciato, non ripetuto alla riapertura', async () => {
     const tv = await openTv('Anna', 'tv-anna');
-    await write('Anna', 'Ciao\nAnna ' + 'x'.repeat(200));
+    const { Id } = await write('Anna', 'Ciao\nAnna ' + 'x'.repeat(200));
+    assert.deepEqual(await receipt('Anna'), { ReadId: 0, NoticeId: 0 });
     await until(() => tv.toasts.length, 100, 'primo avviso');
     assert.equal(tv.toasts[0].Text, 'Messaggio da admin: Ciao Anna ' + 'x'.repeat(90) + '…');
     assert.ok(tv.toasts[0].TimeoutMs, 'senza TimeoutMs le app web aprono una finestra');
+    await sleep(500);
+    assert.deepEqual(await receipt('Anna'), { ReadId: 0, NoticeId: Id }, 'avviso mostrato, non letto');
     tv.socket.close();
     await sleep(5000);
     await tv.connect();
@@ -143,6 +152,7 @@ test('messaggi già letti o di utenti bloccati: nessun avviso', async () => {
     assert.deepEqual([elena.texts(), adminTv.texts()], [[], []]);
     // Controprova: le stesse TV ricevono un messaggio ammesso.
     await call(admin, 'DELETE', '/Helpdesk/Blocks/' + ids.Elena);
+    assert.deepEqual(await receipt('Elena'), { ReadId: Id, NoticeId: 0 });
     await until(() => adminTv.toasts.length, 15, 'avviso dopo lo sblocco');
     await write('Elena', 'nuovo');
     await until(() => elena.toasts.length, 15, 'avviso del messaggio nuovo');

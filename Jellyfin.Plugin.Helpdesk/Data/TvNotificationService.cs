@@ -120,11 +120,13 @@ public sealed class TvNotificationService(
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var pending = GetAllowed(user, notice.LastId);
         string text;
+        List<(ChatMessage Message, User Sender)> shown;
         if (pending.Count > 0)
         {
             // Pochi: uno per giro, così se intanto parte un video gli altri aspettano. Tanti: un riepilogo.
             var single = pending.Count <= MaxSingleMessages;
-            text = Compose(single ? pending[..1] : pending, "nuovi messaggi da", "new messages from");
+            shown = single ? pending[..1] : pending;
+            text = Compose(shown, "nuovi messaggi da", "new messages from");
             notice = new TvNotice(
                 (single ? pending[0] : pending[^1]).Message.Id,
                 notice.Repeats > 0 ? notice.RepeatFrom : notice.LastId,
@@ -139,7 +141,8 @@ public sealed class TvNotificationService(
                 return;
             }
 
-            text = Compose(unread, "messaggi non letti da", "unread messages from");
+            shown = unread;
+            text = Compose(shown, "messaggi non letti da", "unread messages from");
             notice = notice with { Repeats = notice.Repeats - 1, ShownAt = now };
         }
         else
@@ -155,6 +158,10 @@ public sealed class TvNotificationService(
             new MessageCommand { Header = string.Empty, Text = text, TimeoutMs = 6000 },
             cancellationToken).ConfigureAwait(false);
         store.SetNotice(user.Id, session.DeviceId, notice);
+        foreach (var bySender in shown.GroupBy(p => p.Message.Sender))
+        {
+            store.MarkNoticed(user.Id, bySender.Key, bySender.Max(p => p.Message.Id));
+        }
     }
 
     private List<(ChatMessage Message, User Sender)> GetAllowed(User user, long afterId) =>
