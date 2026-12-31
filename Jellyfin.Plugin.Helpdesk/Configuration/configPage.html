@@ -2,25 +2,25 @@
     <div data-role="content">
         <div class="content-primary">
             <h1>jellyfin-helpdesk</h1>
-            <p>Gli utenti possono scrivere agli amministratori e viceversa. I messaggi non sono cifrati: chi ha accesso ai file del server può leggerli.</p>
+            <p data-it="Gli utenti possono scrivere agli amministratori e viceversa. I messaggi non sono cifrati: chi ha accesso ai file del server può leggerli.">Users can write to the administrators and vice versa. Messages are not encrypted: anyone with access to the server's files can read them.</p>
             <form id="HelpdeskConfigForm">
                 <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="ucLength">Lunghezza massima di un messaggio</label>
+                    <label class="inputLabel inputLabelUnfocused" for="ucLength" data-it="Lunghezza massima di un messaggio">Maximum message length</label>
                     <input id="ucLength" type="number" is="emby-input" min="1" max="10000" required />
                 </div>
                 <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="ucRetention">Giorni di conservazione</label>
+                    <label class="inputLabel inputLabelUnfocused" for="ucRetention" data-it="Giorni di conservazione">Days to keep messages</label>
                     <input id="ucRetention" type="number" is="emby-input" min="0" max="36500" required />
-                    <div class="fieldDescription">I messaggi più vecchi vengono eliminati definitivamente. 0 = conserva per sempre.</div>
+                    <div class="fieldDescription" data-it="I messaggi più vecchi vengono eliminati definitivamente. 0 = conserva per sempre.">Older messages are permanently deleted. 0 = keep forever.</div>
                 </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label">
                         <input id="ucTv" type="checkbox" is="emby-checkbox" />
-                        <span>Avvisa dei nuovi messaggi anche sulle TV</span>
+                        <span data-it="Avvisa dei nuovi messaggi anche sulle TV">Show new messages on TVs too</span>
                     </label>
-                    <div class="fieldDescription checkboxFieldDescription">Un breve avviso a schermo con mittente e testo, mai durante la riproduzione.</div>
+                    <div class="fieldDescription checkboxFieldDescription" data-it="Un breve avviso a schermo con mittente e testo, mai durante la riproduzione.">A short on-screen notice with the sender and text, never during playback.</div>
                 </div>
-                <button is="emby-button" type="submit" class="raised button-submit block"><span>Salva</span></button>
+                <button is="emby-button" type="submit" class="raised button-submit block"><span data-it="Salva">Save</span></button>
             </form>
         </div>
     </div>
@@ -30,7 +30,17 @@
             var page = document.querySelector('#HelpdeskConfigPage');
             var get = function (id) { return page.querySelector('#' + id); };
 
+            // Il testo nella pagina è in inglese; quello italiano sta negli attributi data-it.
+            var translate = function () {
+                var italian = /^it/i.test(document.documentElement.lang || navigator.language || '');
+                page.querySelectorAll('[data-it]').forEach(function (node) {
+                    node.dataset.en = node.dataset.en || node.textContent;
+                    node.textContent = italian ? node.dataset.it : node.dataset.en;
+                });
+            };
+
             page.addEventListener('pageshow', function () {
+                translate();
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     get('ucLength').value = config.MaxMessageLength;

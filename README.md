@@ -52,7 +52,7 @@ Messages are kept; the plugin settings go back to their defaults.
   wait until the video ends or the app is next opened. Unread messages are repeated up to two more times.
 - With [Bacheca](https://github.com/exp018/Bacheca) 1.3 or later installed, unread messages also appear in its bell,
   including in TV layout, where they can be read with the remote.
-- Interface in English or Italian, following the Jellyfin language. The settings page is in Italian only.
+- Interface and settings page in English or Italian, following the Jellyfin language.
 
 ## Settings
 

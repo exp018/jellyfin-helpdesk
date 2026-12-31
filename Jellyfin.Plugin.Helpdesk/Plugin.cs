@@ -22,7 +22,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public override Guid Id => Guid.Parse("886b4511-633d-49d9-867a-25f4c45b9275");
 
-    public override string Description => "Chat tra utenti e amministratori.";
+    public override string Description => "Private chat between users and administrators.";
 
     public IEnumerable<PluginPageInfo> GetPages() =>
     [
